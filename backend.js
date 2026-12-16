@@ -142,13 +142,13 @@ document.getElementById('loginForm').addEventListener('submit', async event => {
   }
   authUser = data.user;
   try {
-    await loadProfileAndProgress();
     const { data: adminFlag, error: roleError } = await db.rpc('is_admin');
     if (roleError) throw roleError;
     isAdmin = !!adminFlag; setAuthNav();
-    if (isAdminRoute()) {
-      if (isAdmin) show('admin'); else toast('Tài khoản này chưa được cấp quyền quản trị.');
-    } else show('user');
+    if (isAdmin) { show('admin'); return; }
+    await loadProfileAndProgress();
+    if (isAdminRoute()) toast('Tài khoản này chưa được cấp quyền quản trị.');
+    else show('user');
   } catch (err) { toast(err.message || 'Không thể tải tài khoản.'); }
 }, true);
 
@@ -158,13 +158,15 @@ async function initializeSupabaseApp() {
   authUser = data.session?.user || null;
   if (authUser) {
     try {
-      await loadProfileAndProgress();
       const { data: adminFlag } = await db.rpc('is_admin'); isAdmin = !!adminFlag;
       setAuthNav();
-      if (isAdminRoute()) {
-        if (isAdmin) show('admin'); else show('login');
-      } else show('user');
-    } catch (error) { toast(error.message || 'Không tải được hồ sơ.'); show('login'); }
+      if (isAdmin) show('admin');
+      else {
+        await loadProfileAndProgress();
+        if (isAdminRoute()) show('login');
+        else show('user');
+      }
+    } catch (error) { toast(error.message || 'Không tải được tài khoản.'); show('login'); }
   } else {
     setAuthNav(); show(location.pathname.replace(/\/$/, '').endsWith('/admin') ? 'login' : 'register');
   }
