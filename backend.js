@@ -6,12 +6,25 @@ const fixedQrCodes = gameNames.map((_, i) => `UTT-GAME-${String(i + 1).padStart(
 let authUser = null;
 let isAdmin = false;
 let adminRowsLoaded = false;
+let adminQrCodesPromise = null;
 const localRenderAdmin = renderAdmin;
 
 function mapProfile(row) {
   return { name: row.full_name, email: row.email, id: row.student_code, className: row.class_name, faculty: row.faculty, school: row.school };
 }
 function isAdminRoute() { return location.pathname.replace(/\/$/, '').endsWith('/admin') || new URLSearchParams(location.search).has('admin'); }
+async function ensureAdminQrCodes() {
+  if (!adminQrCodesPromise) {
+    adminQrCodesPromise = (async () => {
+      if (!window.QRCode) await loadExternalScript('https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js');
+      document.querySelectorAll('#qrCards .qr-source').forEach((target, i) => {
+        if (!target.querySelector('canvas, img')) new QRCode(target, { text: fixedQrCodes[i], width: 440, height: 440, correctLevel: QRCode.CorrectLevel.M });
+      });
+    })();
+    adminQrCodesPromise.catch(() => { adminQrCodesPromise = null; });
+  }
+  return adminQrCodesPromise;
+}
 function persist() { /* Auth and event progress are stored in Supabase, never in localStorage. */ }
 function setAuthNav() {
   const nav = document.getElementById('topNav');
@@ -32,6 +45,7 @@ function show(id) {
   if (id === 'admin' || id === 'qrs') {
     if (!authUser || !isAdmin) { toast('Trang này dành cho quản trị viên. Hãy đăng nhập bằng tài khoản admin.'); id = 'login'; }
   }
+  if (id === 'qrs') void ensureAdminQrCodes().catch(() => toast('Không tải được thư viện tạo mã QR.'));
   document.querySelectorAll('.screen').forEach(screen => screen.classList.remove('active'));
   document.getElementById(id).classList.add('active');
   if (id === 'admin' || id === 'qrs') history.replaceState({}, '', adminPath());
@@ -160,9 +174,4 @@ async function initializeSupabaseApp() {
   });
 }
 
-/* Render the exact fixed QR payloads seeded in Supabase. */
-document.querySelectorAll('#qrCards .qr-source').forEach((target, i) => {
-  target.innerHTML = '';
-  if (window.QRCode) new QRCode(target, { text: fixedQrCodes[i], width: 440, height: 440, correctLevel: QRCode.CorrectLevel.M });
-});
 void initializeSupabaseApp();
