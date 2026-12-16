@@ -11,6 +11,7 @@ const localRenderAdmin = renderAdmin;
 function mapProfile(row) {
   return { name: row.full_name, email: row.email, id: row.student_code, className: row.class_name, faculty: row.faculty, school: row.school };
 }
+function isAdminRoute() { return location.pathname.replace(/\/$/, '').endsWith('/admin') || new URLSearchParams(location.search).has('admin'); }
 function persist() { /* Auth and event progress are stored in Supabase, never in localStorage. */ }
 function setAuthNav() {
   const nav = document.getElementById('topNav');
@@ -118,14 +119,20 @@ document.getElementById('loginForm').addEventListener('submit', async event => {
   const email = document.getElementById('loginEmail').value.trim().toLowerCase();
   const password = document.getElementById('loginPassword').value;
   const { data, error } = await db.auth.signInWithPassword({ email, password });
-  if (error) { toast('Gmail hoặc mật khẩu chưa đúng.'); return; }
+  if (error) {
+    const message = error.message || '';
+    if (/invalid login credentials/i.test(message)) toast('Email hoặc mật khẩu không đúng, hoặc tài khoản chưa được xác nhận.');
+    else if (/email not confirmed/i.test(message)) toast('Hãy xác nhận email trước khi đăng nhập.');
+    else toast(`Đăng nhập chưa được: ${message || 'không kết nối được Supabase.'}`);
+    return;
+  }
   authUser = data.user;
   try {
     await loadProfileAndProgress();
     const { data: adminFlag, error: roleError } = await db.rpc('is_admin');
     if (roleError) throw roleError;
     isAdmin = !!adminFlag; setAuthNav();
-    if (location.pathname.replace(/\/$/, '').endsWith('/admin')) {
+    if (isAdminRoute()) {
       if (isAdmin) show('admin'); else toast('Tài khoản này chưa được cấp quyền quản trị.');
     } else show('user');
   } catch (err) { toast(err.message || 'Không thể tải tài khoản.'); }
@@ -140,7 +147,7 @@ async function initializeSupabaseApp() {
       await loadProfileAndProgress();
       const { data: adminFlag } = await db.rpc('is_admin'); isAdmin = !!adminFlag;
       setAuthNav();
-      if (location.pathname.replace(/\/$/, '').endsWith('/admin')) {
+      if (isAdminRoute()) {
         if (isAdmin) show('admin'); else show('login');
       } else show('user');
     } catch (error) { toast(error.message || 'Không tải được hồ sơ.'); show('login'); }
