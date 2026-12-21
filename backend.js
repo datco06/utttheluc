@@ -235,7 +235,8 @@ bindAuthForm('regForm', async client => {
     password: document.getElementById('password').value,
     options: { data: {
       full_name: field('name'), student_code: field('studentId'),
-      class_name: field('className'), faculty: field('faculty'), school: field('school')
+      class_name: field('className'), faculty: field('faculty'),
+      school: canonicalSchoolName(field('school'))
     } }
   });
   if (error) throw error;

@@ -12,7 +12,7 @@
   align-items: start;
   gap: 8px;
 }
-.game-photo {
+.game-illustration {
   display: block;
   width: 100%;
   height: auto;
@@ -56,16 +56,16 @@ button:disabled { cursor: default; opacity: .65; }
 </main></div><div class="modal-back" id="qrModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal"><div class="modal-head"><button class="close" onclick="closeModal()" aria-label="Đóng">×</button><div class="qr-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM20 14v2m-3 4h4v-4"/></svg></div><h2 id="modalTitle">Bật xa</h2><p>Mã QR xác nhận hoàn thành trò chơi</p></div><div class="modal-body"><div id="scannerReader" class="scanner-box"><div style="color:white;padding:20px">Camera sẽ mở sau khi bạn cho phép truy cập.</div></div><p id="scanStatus" class="scan-status" aria-live="polite">Quét QR do ban tổ chức đặt tại khu vực trò chơi.</p><button id="retryScan" class="secondary" type="button" hidden onclick="retryScan()">Thử lại</button><button class="secondary" style="margin-top:12px" onclick="closeModal()">Để sau</button></div></div></div><div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 const gameChallenges = [
-  { name: 'Bật xa', photo: 'bat-xa' },
-  { name: 'Lật lốp', photo: 'lat-lop' },
-  { name: 'Nhảy dây', photo: 'nhay-day' },
-  { name: 'Gập bụng', photo: 'gap-bung' },
-  { name: 'Squat', photo: 'squat' },
-  { name: 'Chống đẩy', photo: 'chong-day' },
-  { name: 'Plank', photo: 'plank' },
-  { name: 'Nhảy bao bố tập thể', photo: 'nhay-bao-bo' },
-  { name: 'Kéo co', photo: 'keo-co' },
-  { name: 'Chạy tiếp sức', photo: 'chay-tiep-suc' }
+  { name: 'Bật xa', illustration: 'bat-xa' },
+  { name: 'Lật lốp', illustration: 'lat-lop' },
+  { name: 'Nhảy dây', illustration: 'nhay-day' },
+  { name: 'Gập bụng', illustration: 'gap-bung' },
+  { name: 'Squat', illustration: 'squat' },
+  { name: 'Chống đẩy', illustration: 'chong-day' },
+  { name: 'Plank', illustration: 'plank' },
+  { name: 'Nhảy bao bố tập thể', illustration: 'nhay-bao-bo' },
+  { name: 'Kéo co', illustration: 'keo-co' },
+  { name: 'Chạy tiếp sức', illustration: 'chay-tiep-suc' }
 ];
 const gameNames = gameChallenges.map(game => game.name);
 const lazyScripts={};function loadExternalScript(src){if(lazyScripts[src])return lazyScripts[src];lazyScripts[src]=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=src;script.async=true;script.onload=resolve;script.onerror=()=>{delete lazyScripts[src];reject(new Error('Không tải được thư viện cần thiết.'))};document.head.appendChild(script)});return lazyScripts[src]}
@@ -92,11 +92,11 @@ function renderGames() {
 
   const games = document.getElementById('games');
   if (!games.hasChildNodes()) {
-    games.innerHTML = gameChallenges.map(({ name, photo }, index) => `
+    games.innerHTML = gameChallenges.map(({ name, illustration }, index) => `
       <article class="game">
         <div>
           <div class="game-top">
-            <img class="game-photo" src="assets/games/${photo}.webp" alt=""
+            <img class="game-illustration" src="assets/games/${illustration}.webp?v=3d" alt=""
               width="192" height="192" loading="lazy" decoding="async">
             <span class="badge"></span>
           </div>
@@ -119,7 +119,141 @@ function renderGames() {
   });
 }
 function openCertificate(){if(!profile)return;document.getElementById('certName').textContent=profile.name;document.getElementById('certId').textContent=profile.id;document.getElementById('certCode').textContent='UTT-CN-'+profile.id.slice(-4).toUpperCase()+'S3EBA';document.getElementById('certDate').textContent=new Intl.DateTimeFormat('vi-VN').format(new Date());show('certificate')}async function saveCertificateImage(){const card=document.querySelector('.certificate');const isMobile=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);let imageTab=null;if(isMobile)imageTab=window.open('about:blank','_blank');try{if(!window.html2canvas)await loadExternalScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');await document.fonts.ready;const canvas=await html2canvas(card,{scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false});const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('Image export failed');const safeId=String(profile?.id||'sinh-vien').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]/g,'-');const filename=`Giay-chung-nhan-${safeId}.png`;const file=new File([blob],filename,{type:'image/png'});if(!isMobile&&navigator.share&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:'Giấy chứng nhận Ngày Hội Sinh Viên Khỏe'});toast('Đã mở tùy chọn lưu hoặc chia sẻ ảnh.');return}catch(err){if(err.name==='AbortError')return}}const url=URL.createObjectURL(blob);if(isMobile&&imageTab){imageTab.location.href=url;setTimeout(()=>URL.revokeObjectURL(url),300000);toast('Ảnh đã mở ở tab mới. Nhấn giữ ảnh rồi chọn “Lưu vào Ảnh”.');return}const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);toast('Đã tải ảnh giấy chứng nhận về thiết bị.')}catch(err){imageTab?.close();toast('Chưa xuất được ảnh. Hãy thử lại sau.')}}
-const schoolList=['Trường Đại học Công nghệ Giao thông vận tải','Đại học Phenikaa','Trường Đại học Đại Nam','Trường Đại học Kiến trúc Hà Nội','Trường Đại học Lâm nghiệp','Trường Đại học Nghệ thuật sư phạm Trung ương','Trường Đại học Sư phạm Thể dục Thể thao'];const schoolInput=document.getElementById('school'),schoolOptions=document.getElementById('schoolOptions');function filterSchools(){const q=schoolInput.value.trim().toLocaleLowerCase('vi');const found=schoolList.filter(n=>!q||n.toLocaleLowerCase('vi').includes(q)||(q==='utt'&&n===schoolList[0]));schoolOptions.innerHTML=found.length?found.map(n=>`<button type="button" role="option" tabindex="0">${esc(n)}</button>`).join(''):'<div class="hint" style="padding:12px">Không tìm thấy trường. Bạn có thể nhập tên trường.</div>';schoolOptions.classList.add('open');schoolInput.setAttribute('aria-expanded','true');schoolOptions.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{schoolInput.value=b.textContent;schoolOptions.classList.remove('open');schoolInput.setAttribute('aria-expanded','false')}))}schoolInput.addEventListener('focus',filterSchools);schoolInput.addEventListener('click',filterSchools);schoolInput.addEventListener('input',filterSchools);schoolInput.addEventListener('keydown',e=>{if(e.key==='Escape'){schoolOptions.classList.remove('open');schoolInput.setAttribute('aria-expanded','false')}if(e.key==='ArrowDown'){e.preventDefault();schoolOptions.querySelector('button')?.focus()}});document.addEventListener('click',e=>{if(!e.target.closest('.school-picker')){schoolOptions.classList.remove('open');schoolInput.setAttribute('aria-expanded','false')}});
+const schoolList = [
+  "Trường Đại học Công nghệ Giao thông vận tải",
+  "Đại học Bách khoa Hà Nội",
+  "Đại học Công nghiệp Hà Nội",
+  "Đại học Kinh tế quốc dân",
+  "Đại học Phenikaa",
+  "Đại học Quốc gia Hà Nội",
+  "Học viện Âm nhạc Quốc gia Việt Nam",
+  "Học viện Hành chính và Quản trị công",
+  "Học viện Ngân hàng",
+  "Học viện Ngoại giao",
+  "Học viện Nông nghiệp Việt Nam",
+  "Học viện Quản lý giáo dục",
+  "Học viện Tài chính",
+  "Học viện Y Dược học cổ truyền Việt Nam",
+  "Trường Cao đẳng Cộng đồng Hà Tây",
+  "Trường Cao đẳng Công nghệ cao Hà Nội",
+  "Trường Cao đẳng Điện tử - Điện lạnh Hà Nội",
+  "Trường Cao đẳng Kinh tế - Kỹ thuật Thương mại",
+  "Trường Cao đẳng Nghệ thuật Hà Nội",
+  "Trường Cao đẳng Sư phạm Trung ương",
+  "Trường Cao đẳng Xây dựng Công trình Đô thị",
+  "Trường Cao đẳng Xây dựng số 1",
+  "Trường Cao đẳng Y tế Hà Đông",
+  "Trường Cao đẳng Y tế Hà Nội",
+  "Trường Đại học Công đoàn",
+  "Trường Đại học Công nghệ, ĐHQGHN",
+  "Trường Đại học Công nghiệp Việt - Hung",
+  "Trường Đại học Dược Hà Nội",
+  "Trường Đại học Luật, ĐHQGHN",
+  "Trường Đại học Đại Nam",
+  "Trường Đại học Điện lực",
+  "Trường Đại học Đông Đô",
+  "Trường Đại học FPT",
+  "Trường Đại học Giáo dục, ĐHQGHN",
+  "Trường Đại học Giao thông vận tải",
+  "Trường Đại học Hà Nội",
+  "Trường Đại học Hòa Bình",
+  "Trường Đại học Khoa học Tự nhiên, ĐHQGHN",
+  "Trường Đại học Khoa học Xã hội và Nhân văn, ĐHQGHN",
+  "Trường Đại học Kiến trúc Hà Nội",
+  "Trường Đại học Kinh doanh và Công nghệ",
+  "Trường Đại học Kinh tế, ĐHQGHN",
+  "Trường Đại học Lao động xã hội",
+  "Trường Đại học Lâm nghiệp",
+  "Trường Đại học Luật Hà Nội",
+  "Trường Đại học Mỏ - Địa chất",
+  "Trường Đại học Mở Hà Nội",
+  "Trường Đại học Mỹ thuật Công nghiệp",
+  "Trường Đại học Mỹ thuật Việt Nam",
+  "Trường Đại học Ngoại ngữ, ĐHQGHN",
+  "Trường Đại học Ngoại thương",
+  "Trường Đại học Phương Đông",
+  "Trường Đại học Sân khấu điện ảnh Hà Nội",
+  "Trường Đại học Sư phạm Hà Nội",
+  "Trường Đại học Sư phạm Hà Nội 2",
+  "Trường Đại học Sư phạm Nghệ thuật Trung ương",
+  "Trường Đại học Sư phạm Thể dục thể thao Hà Nội",
+  "Trường Đại học Tài chính - Ngân hàng Hà Nội",
+  "Trường Đại học Thành Đô",
+  "Trường Đại học Thăng Long",
+  "Trường Đại học Thủ đô Hà Nội",
+  "Trường Đại học Thủy lợi",
+  "Trường Đại học Thương mại",
+  "Trường Đại học Văn hóa Hà Nội",
+  "Trường Đại học Việt Nhật, ĐHQGHN",
+  "Trường Đại học VinUni",
+  "Trường Đại học Xây dựng Hà Nội",
+  "Trường Đại học Y Dược, ĐHQGHN",
+  "Trường Đại học Y Hà Nội",
+  "Trường Đại học Y tế công cộng",
+  "Trường Khoa học liên ngành và Nghệ thuật, ĐHQGHN",
+  "Trường Quản trị và Kinh doanh, ĐHQGHN",
+  "Trường Quốc tế, ĐHQGHN"
+]; // School names from the event's account workbook.
+
+function schoolSearchKey(value) {
+  return String(value ?? '').trim().toLocaleLowerCase('vi')
+    .normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd')
+    .replace(/\s+/g, ' ');
+}
+
+const schoolNamesByKey = new Map(schoolList.map(name => [schoolSearchKey(name), name]));
+const schoolAliases = {
+  'UTT': 'Trường Đại học Công nghệ Giao thông vận tải',
+  'Trường Đại học Bách Khoa Hà Nội': 'Đại học Bách khoa Hà Nội',
+  'Trường Đại học Đại học Luật, ĐHQGHN': 'Trường Đại học Luật, ĐHQGHN',
+  'Trường Đại học Nghệ thuật sư phạm Trung ương': 'Trường Đại học Sư phạm Nghệ thuật Trung ương',
+  'Trường Đại học Sư phạm Thể dục Thể thao': 'Trường Đại học Sư phạm Thể dục thể thao Hà Nội'
+};
+for (const [alias, name] of Object.entries(schoolAliases)) {
+  schoolNamesByKey.set(schoolSearchKey(alias), name);
+}
+
+function canonicalSchoolName(value) {
+  return schoolNamesByKey.get(schoolSearchKey(value)) ?? value;
+}
+
+const schoolInput = document.getElementById('school');
+const schoolOptions = document.getElementById('schoolOptions');
+
+function closeSchoolOptions() {
+  schoolOptions.classList.remove('open');
+  schoolInput.setAttribute('aria-expanded', 'false');
+}
+
+function filterSchools() {
+  const query = schoolSearchKey(schoolInput.value);
+  const exact = schoolNamesByKey.get(query);
+  const matches = schoolList.filter(name => name === exact || schoolSearchKey(name).includes(query));
+  schoolOptions.innerHTML = matches.length
+    ? matches.map(name => `<button type="button" role="option" tabindex="0">${esc(name)}</button>`).join('')
+    : '<div class="hint" style="padding:12px">Không tìm thấy trường. Bạn có thể nhập tên trường.</div>';
+  schoolOptions.classList.add('open');
+  schoolInput.setAttribute('aria-expanded', 'true');
+}
+
+schoolOptions.addEventListener('click', event => {
+  const option = event.target.closest('button[role="option"]');
+  if (!option) return;
+  schoolInput.value = option.textContent;
+  closeSchoolOptions();
+});
+
+['focus', 'click', 'input'].forEach(event => schoolInput.addEventListener(event, filterSchools));
+schoolInput.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeSchoolOptions();
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    schoolOptions.querySelector('button')?.focus();
+  }
+});
+document.addEventListener('click', event => {
+  if (!event.target.closest('.school-picker')) closeSchoolOptions();
+});
 function getFilteredStudents() {
   const query = document.getElementById('search').value.trim().toLocaleLowerCase('vi');
   const school = document.getElementById('schoolFilter').value;
@@ -128,7 +262,7 @@ function getFilteredStudents() {
 
   return students.filter(student =>
     (!query || student.searchText.includes(query))
-      && (!school || school === student.school)
+      && (!school || school === canonicalSchoolName(student.school))
       && (!status || (student.done >= 5) === (status === 'yes'))
   );
 }
