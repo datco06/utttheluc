@@ -1,0 +1,8 @@
+/assets/games/*
+  Cache-Control: public, max-age=86400
+
+/utt-logo.png
+  Cache-Control: public, max-age=86400
+
+/backend.js
+  Cache-Control: public, max-age=0, must-revalidate
