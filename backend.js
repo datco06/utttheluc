@@ -21,6 +21,7 @@ let adminLoad = null;
 let activeScan = null;
 let cameraCleanup = Promise.resolve();
 const pendingCompletions = new Map();
+const certificateSchoolRequests = new WeakMap();
 
 function getClient() {
   if (!clientPromise) {
@@ -155,6 +156,24 @@ async function fetchProfile(userId) {
   const { data, error } = await db.from('profiles').select(PROFILE_COLUMNS).eq('id', userId).maybeSingle();
   if (error) throw error;
   return data;
+}
+
+function loadCertificateSchool(student) {
+  if (student.school !== undefined) return Promise.resolve(student.school);
+  const user = authUser;
+  if (!user || profile !== student) return Promise.resolve(null);
+
+  if (!certificateSchoolRequests.has(student)) {
+    // Older snapshots omit school. Read it once, only when the certificate is opened.
+    const request = (async () => {
+      const { data, error } = await db.from('profiles').select('school').eq('id', user.id).maybeSingle();
+      if (error) throw error;
+      if (authUser === user && profile === student) student.school = data?.school ?? null;
+      return student.school;
+    })().finally(() => certificateSchoolRequests.delete(student));
+    certificateSchoolRequests.set(student, request);
+  }
+  return certificateSchoolRequests.get(student);
 }
 
 function profileFromSignup(user, submittedFields) {
