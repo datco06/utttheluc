@@ -1,6 +1,9 @@
 /* Supabase browser integration. Only the publishable key belongs here. */
 const SUPABASE_URL = 'https://wchefmqkljsutikeqbxw.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_XoBH9TG3xTEhkVHawRjNjQ_2yOiQ9qo';
+// The event project creates its profile in the Auth signup transaction.
+// A new project keeps the profile read until its trigger is verified and added here.
+const PROFILE_CREATED_ON_SIGNUP_HOST = 'wchefmqkljsutikeqbxw.supabase.co';
 // Keep the existing key so sessions created before this update are still restored.
 const SESSION_KEY = 'sb-wchefmqkljsutikeqbxw-auth-token';
 const PROFILE_COLUMNS = 'id,email,full_name,student_code,class_name,faculty,school';
@@ -154,6 +157,16 @@ async function fetchProfile(userId) {
   return data;
 }
 
+function profileFromSignup(user, submittedFields) {
+  if (new URL(SUPABASE_URL).hostname !== PROFILE_CREATED_ON_SIGNUP_HOST) return null;
+  const metadata = user.user_metadata;
+  if (!user.email || !metadata) return null;
+  for (const [key, value] of Object.entries(submittedFields)) {
+    if (metadata[key] !== value) return null;
+  }
+  return mapProfile({ ...submittedFields, email: user.email });
+}
+
 async function fetchProgress(userId) {
   const { data, error } = await db.from('game_completions').select('game_id').eq('user_id', userId);
   if (error) throw error;
@@ -215,30 +228,130 @@ function bindAuthForm(formId, action) {
     if (authPending) return;
     authPending = true;
     const submit = form.querySelector('button[type="submit"]');
+    const label = submit.textContent;
     submit.disabled = true;
+    submit.textContent = formId === 'regForm' ? 'Đang đăng ký…' : 'Đang đăng nhập…';
     try {
       await startup;
       await action(await getClient());
     } catch (error) {
-      toast(error.message || 'Không kết nối được với Supabase. Hãy thử lại.');
+      if (error.name === 'AbortError') return;
+      toast(error.status === 429
+        ? 'Hệ thống đang nhận nhiều yêu cầu. Vui lòng đợi một chút rồi thử lại.'
+        : error.message || 'Không kết nối được với Supabase. Hãy thử lại.');
     } finally {
+      submit.textContent = label;
       submit.disabled = false;
       authPending = false;
     }
   });
 }
 
+function waitForEnrollmentTimer(ms, signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
+async function reserveEnrollmentTicket(id, signal) {
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    signal.throwIfAborted();
+    const response = await fetch('/api/enrollment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error('Chưa giữ được lượt đăng ký. Vui lòng thử lại sau ít giây.');
+    return await response.json();
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new Error('Chưa giữ được lượt đăng ký. Vui lòng thử lại sau ít giây.');
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+async function waitForEnrollmentSlot() {
+  if (location.protocol === 'file:') return;
+
+  const wait = document.getElementById('enrollmentWait');
+  const countdown = document.getElementById('enrollmentCountdown');
+  const cancel = document.getElementById('cancelEnrollmentWait');
+  const controller = new AbortController();
+  const { signal } = controller;
+  const cancelWait = () => controller.abort();
+  cancel.addEventListener('click', cancelWait);
+
+  try {
+    const id = crypto.randomUUID();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const sentAt = performance.now();
+      const ticket = await reserveEnrollmentTicket(id, signal);
+      if (ticket.mode === 'disabled') return;
+      if (ticket.mode !== 'scheduled' || !Number.isFinite(ticket.waitMs)
+        || !Number.isFinite(ticket.expiresInMs) || ticket.waitMs < 0) {
+        throw new Error('Chưa giữ được lượt đăng ký. Vui lòng thử lại.');
+      }
+
+      const readyAt = performance.now() + ticket.waitMs;
+      const expiresAt = sentAt + ticket.expiresInMs;
+      if (readyAt > expiresAt) {
+        await waitForEnrollmentTimer(Math.max(1, expiresAt - performance.now() + 1), signal);
+        continue;
+      }
+
+      while (performance.now() < readyAt) {
+        if (performance.now() >= expiresAt) break;
+        const remaining = readyAt - performance.now();
+        wait.hidden = false;
+        countdown.textContent = `${Math.ceil(remaining / 1_000)} giây`;
+        await waitForEnrollmentTimer(Math.min(remaining, 1_000), signal);
+      }
+      signal.throwIfAborted();
+      if (performance.now() < expiresAt) return;
+    }
+    throw new Error('Lượt đăng ký đã hết hạn. Bạn có thể bấm Đăng ký lại.');
+  } finally {
+    wait.hidden = true;
+    cancel.removeEventListener('click', cancelWait);
+  }
+}
+
 bindAuthForm('regForm', async client => {
   const field = id => document.getElementById(id).value.trim();
-  const { data, error } = await client.auth.signUp({
+  const submittedFields = {
+    full_name: field('name'),
+    student_code: field('studentId'),
+    class_name: field('className'),
+    faculty: field('faculty'),
+    school: canonicalSchoolName(field('school'))
+  };
+  if (Object.values(submittedFields).some(value => !value)) {
+    throw new Error('Vui lòng điền đầy đủ thông tin sinh viên.');
+  }
+
+  const credentials = {
     email: field('email'),
     password: document.getElementById('password').value,
-    options: { data: {
-      full_name: field('name'), student_code: field('studentId'),
-      class_name: field('className'), faculty: field('faculty'),
-      school: canonicalSchoolName(field('school'))
-    } }
-  });
+    options: { data: submittedFields }
+  };
+  await waitForEnrollmentSlot();
+  const { data, error } = await client.auth.signUp(credentials);
   if (error) throw error;
   if (!data.session) {
     show('login');
@@ -248,11 +361,15 @@ bindAuthForm('regForm', async client => {
 
   const user = data.session.user;
   authUser = user;
-  const row = await fetchProfile(user.id);
-  if (authUser !== user) return;
-  if (!row) throw new Error('Tài khoản chưa có hồ sơ sinh viên.');
+  let student = profileFromSignup(user, submittedFields);
+  if (!student) {
+    const row = await fetchProfile(user.id);
+    if (authUser !== user) return;
+    if (!row) throw new Error('Tài khoản chưa có hồ sơ sinh viên.');
+    student = mapProfile(row);
+  }
   isAdmin = false;
-  profile = mapProfile(row);
+  profile = student;
   completed = [];
   setAuthNav();
   show('user');
@@ -440,10 +557,12 @@ async function completeCurrent(scan, scannedValue) {
   const status = document.getElementById('scanStatus');
   const value = String(scannedValue || '').trim().toUpperCase();
   if (value !== fixedQrCodes[scan.index]) {
-    status.textContent = 'Mã QR không khớp với trò chơi này. Hãy quét lại đúng mã tại trạm.';
+    const message = 'Mã QR không khớp với trò chơi này. Hãy quét lại đúng mã tại trạm.';
+    if (status.textContent !== message) status.textContent = message;
     return;
   }
   scan.checking = true;
+  const alreadyQualified = completed.length >= 5;
   try {
     if (!completed.includes(scan.index)) {
       status.textContent = 'Đang ghi nhận kết quả…';
@@ -457,7 +576,7 @@ async function completeCurrent(scan, scannedValue) {
     if (activeScan !== scan) return;
     closeModal();
     toast('Bạn đã hoàn thành trò chơi!');
-    if (completed.length >= 5) {
+    if (!alreadyQualified && completed.length >= 5) {
       setTimeout(() => {
         if (authUser === scan.user && !activeScan && document.getElementById('user').classList.contains('active')) {
           openCertificate();
