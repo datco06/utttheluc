@@ -34,10 +34,9 @@ separate Worker persists FIFO slot reservations in a SQLite-backed Durable Objec
 The group size is 100. The admission rate is configured independently in
 `worker/wrangler.jsonc`. The queue stores only ticket IDs and timings.
 
-Deploy the Worker with `wrangler deploy --config worker/wrangler.jsonc`. In the
-Pages project's settings, bind the deployed Durable Object class
-`EnrollmentQueue` from `utt-enrollment-queue` as `ENROLLMENT_QUEUE` and redeploy.
-Use a separate Worker/namespace for staging. Without the binding, the endpoint
+Deploy the Worker with `wrangler deploy --config worker/wrangler.jsonc`. The
+root `wrangler.toml` binds the Worker to production Pages deployments. Use a
+separate Worker/namespace for staging. Without the binding, the endpoint
 explicitly returns `mode: disabled` and signup works directly. A temporary queue
 error does not bypass the queue. The Cloudflare Pages configuration routes only
 the enrollment API to a Function.

@@ -1,0 +1,8 @@
+name = "utttheluc"
+pages_build_output_dir = "."
+compatibility_date = "2026-12-16"
+
+[[env.production.durable_objects.bindings]]
+name = "ENROLLMENT_QUEUE"
+class_name = "EnrollmentQueue"
+script_name = "utt-enrollment-queue"
