@@ -413,17 +413,29 @@ function prepareCertificateImage() {
 const schoolList = [
   "Trường Đại học Công nghệ Giao thông vận tải",
   "Đại học Bách khoa Hà Nội",
+  "Đại học CMC",
+  "Đại học Công nghệ Đông Á",
   "Đại học Công nghiệp Hà Nội",
+  "Đại học Khoa học và Công nghệ Hà Nội",
+  "Đại học Kiểm sát Hà Nội",
+  "Đại học Kinh tế – Kỹ thuật Công nghiệp",
   "Đại học Kinh tế quốc dân",
+  "Đại học Nguyễn Trãi",
   "Đại học Phenikaa",
   "Đại học Quốc gia Hà Nội",
   "Học viện Âm nhạc Quốc gia Việt Nam",
+  "Học viện Báo chí và Tuyên truyền",
+  "Học viện Chính sách và Phát triển",
+  "Học viện Công nghệ Bưu chính Viễn thông",
   "Học viện Hành chính và Quản trị công",
+  "Học viện Kỹ thuật Mật mã",
   "Học viện Ngân hàng",
   "Học viện Ngoại giao",
   "Học viện Nông nghiệp Việt Nam",
+  "Học viện Phụ nữ Việt Nam",
   "Học viện Quản lý giáo dục",
   "Học viện Tài chính",
+  "Học viện Tòa án",
   "Học viện Y Dược học cổ truyền Việt Nam",
   "Trường Cao đẳng Cộng đồng Hà Tây",
   "Trường Cao đẳng Công nghệ cao Hà Nội",
@@ -484,15 +496,24 @@ const schoolList = [
   "Trường Khoa học liên ngành và Nghệ thuật, ĐHQGHN",
   "Trường Quản trị và Kinh doanh, ĐHQGHN",
   "Trường Quốc tế, ĐHQGHN"
-]; // School names from the event's account workbook.
+]; // Schools from the event's account workbook and the additional event list.
 
 function schoolSearchKey(value) {
   return String(value ?? '').trim().toLocaleLowerCase('vi')
     .normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd')
-    .replace(/\s+/g, ' ');
+    .replace(/[,\u2010-\u2015-]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-const schoolNamesByKey = new Map(schoolList.map(name => [schoolSearchKey(name), name]));
+const schoolNamesByKey = new Map();
+for (const name of schoolList) {
+  const key = schoolSearchKey(name);
+  schoolNamesByKey.set(key, name);
+  if (/^truong (dai hoc|cao dang) /.test(key)) {
+    schoolNamesByKey.set(key.slice('truong '.length), name);
+  } else if (/^(dai hoc|cao dang) /.test(key)) {
+    schoolNamesByKey.set(`truong ${key}`, name);
+  }
+}
 const schoolAliases = {
   'UTT': 'Trường Đại học Công nghệ Giao thông vận tải',
   'Trường Đại học Bách Khoa Hà Nội': 'Đại học Bách khoa Hà Nội',
@@ -518,8 +539,11 @@ function closeSchoolOptions() {
 
 function filterSchools() {
   const query = schoolSearchKey(schoolInput.value);
-  const exact = schoolNamesByKey.get(query);
-  const matches = schoolList.filter(name => name === exact || schoolSearchKey(name).includes(query));
+  const matchingNames = new Set();
+  for (const [key, name] of schoolNamesByKey) {
+    if (key.includes(query)) matchingNames.add(name);
+  }
+  const matches = schoolList.filter(name => matchingNames.has(name));
   schoolOptions.innerHTML = matches.length
     ? matches.map(name => `<button type="button" role="option" tabindex="0">${esc(name)}</button>`).join('')
     : '<div class="hint" style="padding:12px">Không tìm thấy trường. Bạn có thể nhập tên trường.</div>';
