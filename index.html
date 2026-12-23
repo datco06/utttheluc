@@ -75,6 +75,14 @@ html[data-initial-screen="login"] #login { display: block; }
 .cert-export p { margin:0; color:var(--muted); font-size:13px; }
 .cert-export img { display:block; width:100%; height:auto; }
 .cert-export a { text-align:center; text-decoration:none; }
+.cert-screen.image-only .certificate,
+.cert-screen.image-only #saveCertificateButton,
+.cert-screen.image-only .cert-actions > .secondary { display:none; }
+.cert-screen.image-only .cert-actions { margin-top:0; }
+#certificateImageBack { display:none; }
+.cert-screen.image-only #certificateImageBack { display:block; }
+#certificatePreview { -webkit-touch-callout:default; user-select:auto; }
+
 
 @media print{body{background:white}.topbar,.cert-actions,.footer-note{display:none!important}main{padding:0}.certificate{box-shadow:none}}
 </style></head>
@@ -100,6 +108,7 @@ html[data-initial-screen="login"] #login { display: block; }
   <button id="certificateShareButton" class="primary full" type="button" onclick="shareCertificateImage()" hidden>Lưu vào Ảnh / Chia sẻ</button>
   <a id="certificateDownload" class="secondary full" download>Tải tệp PNG</a>
   <img id="certificatePreview" alt="Ảnh xác nhận của sinh viên" />
+  <button id="certificateImageBack" class="secondary full" type="button" onclick="closeCertificateImage()">Quay lại xác nhận</button>
 </div><button class="secondary full" onclick="show('user')">Tiếp tục trò chơi</button></div></div></section>
 <section id="admin" class="screen"><div class="admin-head"><div><div class="eyebrow">Bảng điều khiển</div><h1>Quản lý người tham gia</h1><p>Tra cứu tiến độ và trạng thái chứng nhận.</p></div><div style="display:flex;gap:9px;flex-wrap:wrap"><button class="secondary" onclick="show('qrs')">Quản lý mã QR</button><button id="exportStudentsButton" class="primary" disabled onclick="exportStudents()">↓ Xuất Excel</button></div></div><div class="stats"><div class="stat"><span>Tổng người đăng ký</span><strong id="totalStat">0</strong></div><div class="stat"><span>Đã đạt chứng nhận</span><strong id="qualifiedStat">0</strong></div><div class="stat"><span>Chưa đạt</span><strong id="pendingStat">0</strong></div></div><div class="filters"><input id="search" placeholder="Tìm tên, MSSV, lớp, khoa…" aria-label="Tìm kiếm"><select id="schoolFilter"><option value="">Tất cả trường</option></select><select id="statusFilter"><option value="">Tất cả trạng thái</option><option value="yes">Đạt</option><option value="no">Chưa đạt</option></select></div><div class="table-wrap"><table><thead><tr><th>SINH VIÊN</th><th>TRƯỜNG / KHOA / LỚP</th><th>LIÊN HỆ</th><th>TIẾN ĐỘ</th><th>TRẠNG THÁI</th><th>CHỨNG NHẬN</th></tr></thead><tbody id="studentRows"></tbody></table></div>
 <div class="admin-pages" id="adminPages" hidden>
@@ -205,7 +214,11 @@ let certificateExportVersion = 0;
 
 function resetCertificateExport() {
   certificateExportVersion++;
-  if (certificateExport) URL.revokeObjectURL(certificateExport.url);
+  if (certificateExport?.url.startsWith('blob:')) URL.revokeObjectURL(certificateExport.url);
+  document.querySelector('.cert-screen').classList.remove('image-only');
+  if (location.hash === '#certificate-image') {
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
   certificateExport = null;
   document.getElementById('certificateExport').hidden = true;
   document.getElementById('certificatePreview').removeAttribute('src');
@@ -237,13 +250,167 @@ async function shareCertificateImage() {
   }
 }
 
-async function saveCertificateImage() {
-  if (certificateExport) {
-    if (canShareCertificate(certificateExport.file)) {
-      await shareCertificateImage();
-    } else {
-      document.getElementById('certificateExport').scrollIntoView({ block: 'start' });
+function isMobileCertificateDevice() {
+  return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function showCertificateImage() {
+  document.querySelector('.cert-screen').classList.add('image-only');
+  if (location.hash !== '#certificate-image') {
+    history.pushState(history.state, '', location.pathname + location.search + '#certificate-image');
+  }
+  window.scrollTo(0, 0);
+}
+
+function closeCertificateImage() {
+  document.querySelector('.cert-screen').classList.remove('image-only');
+  if (location.hash === '#certificate-image') {
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+  window.scrollTo(0, 0);
+}
+
+window.addEventListener('popstate', () => {
+  if (location.hash !== '#certificate-image') {
+    document.querySelector('.cert-screen').classList.remove('image-only');
+  }
+});
+
+function waitForCertificateBanner(banner) {
+  if (banner.naturalWidth) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const finish = (error) => {
+      clearTimeout(timer);
+      banner.removeEventListener('load', loaded);
+      banner.removeEventListener('error', failed);
+      if (error) reject(error);
+      else resolve();
+    };
+    const loaded = () => finish();
+    const failed = () => finish(new Error('Không tải được banner.'));
+    const timer = setTimeout(failed, 5000);
+    banner.addEventListener('load', loaded, { once: true });
+    banner.addEventListener('error', failed, { once: true });
+    if (banner.complete) (banner.naturalWidth ? loaded : failed)();
+  });
+}
+
+function renderMobileCertificate(banner) {
+  // Draw the saved template directly; this avoids a second DOM capture on Safari.
+  const width = 720;
+  const ratio = 1.5;
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Không tạo được ảnh.');
+  const operations = [];
+  const navy = '#201b57';
+  const muted = '#777b91';
+  const font = '"Be Vietnam Pro", Arial, sans-serif';
+  const field = id => document.getElementById(id).textContent.trim();
+  let y = 0;
+
+  function text(value, size, weight, color, gap = 0, maxWidth = width - 80) {
+    y += gap;
+    const fontStyle = `${weight} ${size}px ${font}`;
+    context.font = fontStyle;
+    const lines = [];
+    let line = '';
+    for (const word of String(value).split(/\s+/)) {
+      const candidate = line ? line + ' ' + word : word;
+      if (line && context.measureText(candidate).width > maxWidth) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
     }
+    if (line) lines.push(line);
+    for (const line of lines) {
+      const top = y;
+      operations.push(ctx => {
+        ctx.font = fontStyle;
+        ctx.fillStyle = color;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(line, width / 2, top, maxWidth);
+      });
+      y += Math.ceil(size * 1.4);
+    }
+  }
+
+  const bannerHeight = width * banner.naturalHeight / banner.naturalWidth;
+  y = bannerHeight;
+  operations.push(ctx => ctx.drawImage(banner, 0, 0, width, bannerHeight));
+
+  const headerTop = y;
+  const headerIndex = operations.length;
+  text('TRƯỜNG ĐẠI HỌC CÔNG NGHỆ GIAO THÔNG VẬN TẢI', 21, 800, '#fbbf24', 22);
+  text('XÁC NHẬN SINH VIÊN THAM GIA', 25, 800, '#e2e1f0', 12);
+  y += 24;
+  const headerHeight = y - headerTop;
+  operations.splice(headerIndex, 0, ctx => {
+    const gradient = ctx.createLinearGradient(0, headerTop, width, headerTop + headerHeight);
+    gradient.addColorStop(0, navy);
+    gradient.addColorStop(1, '#38317f');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, headerTop, width, headerHeight);
+  });
+
+  text(field('certName'), 40, 800, navy, 36);
+  text('MSSV: ' + field('certId'), 25, 800, navy, 9);
+  text('Trường: ' + field('certSchool'), 21, 500, muted, 14);
+  text('Khoa/Viện: ' + field('certFaculty'), 21, 500, muted, 4);
+  y += 22;
+  const ruleY = y;
+  operations.push(ctx => {
+    ctx.strokeStyle = '#e8e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(36, ruleY);
+    ctx.lineTo(width - 36, ruleY);
+    ctx.stroke();
+  });
+  text('Đã hoàn thành thử thách tại', 24, 500, navy, 30);
+  text('Ngày Hội Sinh Viên Khỏe · 2026', 28, 800, navy, 12);
+  y += 25;
+  const codeTop = y;
+  const codeIndex = operations.length;
+  text('MÃ XÁC NHẬN', 19, 600, '#9799a8', 22);
+  text(field('certCode'), 31, 800, navy, 8, width - 120);
+  y += 22;
+  const codeHeight = y - codeTop;
+  operations.splice(codeIndex, 0, ctx => {
+    ctx.fillStyle = '#f5f4fa';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(34, codeTop, width - 68, codeHeight, 18);
+    else ctx.rect(34, codeTop, width - 68, codeHeight);
+    ctx.fill();
+  });
+  text('Ngày cấp: ' + field('certDate'), 19, 700, '#9699a8', 28);
+  text('TRƯỜNG ĐẠI HỌC CÔNG NGHỆ GIAO THÔNG VẬN TẢI', 17, 800, '#9699a8', 4);
+  y += 38;
+
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.ceil(y * ratio);
+  context.scale(ratio, ratio);
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, width, y);
+  operations.forEach(draw => draw(context));
+  return canvas;
+}
+
+function fileFromPngDataUrl(url, filename) {
+  const encoded = url.split(',')[1];
+  const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+  return new File([bytes], filename, { type: 'image/png' });
+}
+
+async function saveCertificateImage() {
+  const mobile = isMobileCertificateDevice();
+  if (certificateExport) {
+    if (mobile) showCertificateImage();
+    else document.getElementById('certificateDownload').click();
     return;
   }
 
@@ -255,27 +422,36 @@ async function saveCertificateImage() {
   button.disabled = true;
   button.textContent = 'Đang tạo ảnh…';
   try {
-    if (!window.html2canvas) {
-      await loadExternalScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
-    }
-    if (document.fonts) await document.fonts.ready;
     const banner = card.querySelector('.cert-banner');
-    if (!banner.naturalWidth && banner.decode) await banner.decode();
-    if (!banner.naturalWidth) throw new Error('Không tải được banner.');
-    if (profile !== student || version !== certificateExportVersion) return;
-
-    const canvas = await html2canvas(card, {
-      scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false
-    });
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) throw new Error('Không tạo được ảnh.');
+    await waitForCertificateBanner(banner);
     if (profile !== student || version !== certificateExportVersion) return;
 
     const safeId = String(student.id || 'sinh-vien').normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]/g, '-');
     const filename = `Xac-nhan-${safeId}.png`;
-    const file = new File([blob], filename, { type: 'image/png' });
-    const url = URL.createObjectURL(blob);
+    let file, url;
+    if (mobile) {
+      // A regular PNG image in the current page supports native long-press saving.
+      // No remote library, font wait, popup, or asynchronous canvas.toBlob on phones.
+      const canvas = renderMobileCertificate(banner);
+      url = canvas.toDataURL('image/png');
+      if (!url.startsWith('data:image/png;base64,')) throw new Error('Không tạo được ảnh.');
+      file = fileFromPngDataUrl(url, filename);
+    } else {
+      if (!window.html2canvas) {
+        await loadExternalScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
+      }
+      if (document.fonts) await document.fonts.ready;
+      if (profile !== student || version !== certificateExportVersion) return;
+      const canvas = await html2canvas(card, {
+        scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false
+      });
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('Không tạo được ảnh.');
+      if (profile !== student || version !== certificateExportVersion) return;
+      file = new File([blob], filename, { type: 'image/png' });
+      url = URL.createObjectURL(blob);
+    }
     certificateExport = { file, url };
 
     const panel = document.getElementById('certificateExport');
@@ -283,17 +459,16 @@ async function saveCertificateImage() {
     document.getElementById('certificatePreview').src = url;
     download.href = url;
     download.download = filename;
-    const supportsShare = canShareCertificate(file);
-    document.getElementById('certificateShareButton').hidden = !supportsShare;
-    document.getElementById('certificateExportHint').textContent = supportsShare
-      ? 'Bấm Lưu vào Ảnh / Chia sẻ rồi chọn Lưu hình ảnh. Bạn cũng có thể nhấn giữ ảnh để lưu.'
-      : 'Nhấn giữ ảnh và chọn Lưu ảnh trên điện thoại, hoặc tải tệp PNG.';
+    document.getElementById('certificateShareButton').hidden = !canShareCertificate(file);
+    document.getElementById('certificateExportHint').textContent = mobile
+      ? 'Nhấn giữ ảnh phía dưới, sau đó chọn Lưu hình ảnh vào thư viện.'
+      : 'Ảnh đã sẵn sàng. Bạn có thể tải tệp PNG.';
     panel.hidden = false;
-
-    const mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
-      || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (!mobile) download.click();
-    panel.scrollIntoView({ block: 'start' });
+    if (mobile) showCertificateImage();
+    else {
+      download.click();
+      panel.scrollIntoView({ block: 'start' });
+    }
   } catch {
     if (version === certificateExportVersion) toast('Chưa tạo được ảnh. Vui lòng thử lại.');
   } finally {
