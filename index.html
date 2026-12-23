@@ -94,9 +94,9 @@ html[data-initial-screen="login"] #login { display: block; }
 <section id="user" class="screen"><div class="hero"><div><div class="eyebrow">Tuần lễ sinh viên · 2026</div><h1>Ngày Hội Sinh Viên Khỏe</h1><p id="welcome">Chinh phục thử thách, lưu lại thành tích của bạn.</p></div><div class="hero-stat"><strong id="doneCount">0/10</strong><span>trò đã hoàn thành</span></div></div><div class="progress-wrap"><div class="progress" id="progress"></div></div><div class="progress-copy"><span>Tiến độ của bạn</span><span id="goalCopy">Còn 5 trò để nhận chứng nhận</span></div><div class="section-head"><div><h2>Các thử thách</h2><p>Quét QR tại mỗi khu vực sau khi hoàn thành trò chơi.</p></div></div><div id="games" class="games"></div><p class="footer-note">Hoàn thành tối thiểu 5 trò để mở xác nhận. Bạn có thể tiếp tục sau khi lưu chứng nhận.</p></section>
 <section id="certificate" class="screen"><div class="cert-screen"><div class="certificate">
 <img class="cert-banner" src="assets/certificates/event-organizers.webp" width="1536" height="161" loading="lazy" decoding="async" alt="Ban tổ chức, đơn vị đăng cai và các đơn vị phối hợp">
-<div class="cert-top"><div class="eyebrow">TRƯỜNG ĐẠI HỌC CÔNG NGHỆ GIAO THÔNG VẬN TẢI</div><p>XÁC NHẬN SINH VIÊN THAM GIA</p></div><div class="cert-body"><h1 id="certName">Nguyễn Văn An</h1><h3 class="cert-identity">MSSV: <span id="certId">75DCTD21438</span></h3>
-<p class="cert-identity">Khoa/Viện: <span id="certFaculty"></span></p>
-<p class="cert-identity">Trường: <span id="certSchool"></span></p><hr><p>Đã hoàn thành thử thách tại</p><h3>Ngày Hội Sinh Viên Khỏe · 2026</h3><div class="cert-code"><small>MÃ XÁC NHẬN</small><strong id="certCode">UTT-CN-K56S3EBA</strong></div><p class="muted" style="letter-spacing:0">Ngày cấp: <span id="certDate"></span><br>TRƯỜNG ĐẠI HỌC CÔNG NGHỆ GIAO THÔNG VẬN TẢI</p></div></div><div class="cert-actions"><button id="saveCertificateButton" class="primary full" onclick="saveCertificateImage()">↓ &nbsp; Lưu ảnh xác nhận</button><dialog id="certificateDownloadDialog" class="cert-download-dialog" aria-labelledby="certificateDownloadTitle">
+<div class="cert-top"><div class="eyebrow">TRƯỜNG ĐẠI HỌC CÔNG NGHỆ GIAO THÔNG VẬN TẢI</div><p>XÁC NHẬN SINH VIÊN THAM GIA</p></div><div class="cert-body"><h1 id="certName">Nguyễn Văn An</h1><h3 class="cert-identity"><span id="certId">75DCTD21438</span></h3>
+<p class="cert-identity"><span id="certFaculty"></span></p>
+<p class="cert-identity"><span id="certSchool"></span></p><hr><p>Đã hoàn thành thử thách tại</p><h3>Ngày Hội Sinh Viên Khỏe · 2026</h3><div class="cert-code"><small>MÃ XÁC NHẬN</small><strong id="certCode">UTT-CN-K56S3EBA</strong></div><p class="muted" style="letter-spacing:0">Ngày cấp: <span id="certDate"></span><br>TRƯỜNG ĐẠI HỌC CÔNG NGHỆ GIAO THÔNG VẬN TẢI</p></div></div><div class="cert-actions"><button id="saveCertificateButton" class="primary full" onclick="saveCertificateImage()">↓ &nbsp; Lưu ảnh xác nhận</button><dialog id="certificateDownloadDialog" class="cert-download-dialog" aria-labelledby="certificateDownloadTitle">
   <h2 id="certificateDownloadTitle">Bạn có muốn tải ảnh về không?</h2>
   <div class="cert-download-actions">
     <button class="secondary" type="button" onclick="closeCertificateDownload()">Hủy</button>
@@ -325,9 +325,9 @@ function renderCertificateImage(banner) {
   });
 
   text(field('certName'), 40, 800, navy, 15);
-  text('MSSV: ' + field('certId'), 25, 800, navy, 9);
-  text('Khoa/Viện: ' + field('certFaculty'), 25, 800, navy, 8);
-  text('Trường: ' + field('certSchool'), 25, 800, navy, 8);
+  text(field('certId'), 25, 800, navy, 9);
+  text(field('certFaculty'), 25, 800, navy, 8);
+  text(field('certSchool'), 25, 800, navy, 8);
   y += 22;
   const ruleY = y;
   operations.push(ctx => {
