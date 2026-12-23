@@ -4,9 +4,9 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_XoBH9TG3xTEhkVHawRjNjQ_2yOiQ9qo
 // The event project creates its profile in the Auth signup transaction.
 // A new project keeps the profile read until its trigger is verified and added here.
 const PROFILE_CREATED_ON_SIGNUP_HOST = 'wchefmqkljsutikeqbxw.supabase.co';
-// Keep the existing key so sessions created before this update are still restored.
-const SESSION_KEY = 'sb-wchefmqkljsutikeqbxw-auth-token';
 const PROFILE_COLUMNS = 'id,email,full_name,student_code,class_name,faculty,school';
+const STUDENT_VIEW_KEY = `${SESSION_KEY}:student-view-v1`;
+const STUDENT_VIEW_TTL_MS = 60_000;
 const fixedQrCodes = gameNames.map((_, index) => `UTT-GAME-${String(index + 1).padStart(2, '0')}-2026`);
 const unavailableRpc = new Set();
 const localRenderAdmin = renderAdmin;
@@ -20,8 +20,10 @@ let adminRowsLoaded = false;
 let adminLoad = null;
 let activeScan = null;
 let cameraCleanup = Promise.resolve();
+let progressVerified = false;
 const pendingCompletions = new Map();
-const certificateSchoolRequests = new WeakMap();
+const certificateDetailsRequests = new WeakMap();
+const certificateProgressRequests = new WeakMap();
 
 function getClient() {
   if (!clientPromise) {
@@ -33,7 +35,7 @@ function getClient() {
       db.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_OUT' && authUser) clearSession();
         if (event === 'SIGNED_IN' && !authPending && authUser && session?.user.id !== authUser.id) {
-          clearSession();
+          clearSession('sessionLoading');
           // Supabase holds the Auth lock during this callback.
           setTimeout(() => { void restoreSession(); }, 0);
         }
@@ -45,18 +47,6 @@ function getClient() {
     });
   }
   return clientPromise;
-}
-
-function hasSessionToRestore() {
-  const page = new URL(location.href);
-  const hash = new URLSearchParams(page.hash.slice(1));
-  if (page.searchParams.has('code') || hash.has('access_token') || hash.has('error')) return true;
-  try {
-    return localStorage.getItem(SESSION_KEY) !== null;
-  } catch {
-    // Let Supabase detect any alternate session storage when localStorage is blocked.
-    return true;
-  }
 }
 
 function mapProfile(row) {
@@ -75,9 +65,43 @@ function gameIndexes(ids) {
     .filter(index => Number.isInteger(index) && index >= 0 && index < gameNames.length);
 }
 
-function isAdminRoute() {
-  return location.pathname.replace(/\/$/, '').endsWith('/admin')
-    || new URLSearchParams(location.search).has('admin');
+function readStudentView(user) {
+  try {
+    const view = JSON.parse(sessionStorage.getItem(STUDENT_VIEW_KEY));
+    if (view?.userId !== user.id || !Number.isFinite(view.savedAt)) return null;
+    const age = Date.now() - view.savedAt;
+    if (age < 0 || age >= STUDENT_VIEW_TTL_MS) return null;
+    const { student, games } = view;
+    if (typeof student?.name !== 'string' || typeof student.id !== 'string' || !Array.isArray(games)) return null;
+    return { student, games: [...new Set(games.filter(index => Number.isInteger(index)
+      && index >= 0 && index < gameNames.length))] };
+  } catch {
+    return null;
+  }
+}
+
+function rememberStudentView() {
+  if (!authUser || !profile || isAdmin || !progressVerified) return;
+  try {
+    const { name, id, school, faculty } = profile;
+    sessionStorage.setItem(STUDENT_VIEW_KEY, JSON.stringify({
+      userId: authUser.id, savedAt: Date.now(), student: { name, id, school, faculty }, games: completed
+    }));
+  } catch { /* Storage can be unavailable in private browser contexts. */ }
+}
+
+function forgetStudentView() {
+  try { sessionStorage.removeItem(STUDENT_VIEW_KEY); } catch { /* Storage is optional. */ }
+}
+
+function showStudentView(student, games, verified) {
+  isAdmin = false;
+  profile = student;
+  completed = games;
+  progressVerified = verified;
+  setAuthNav();
+  rememberStudentView();
+  show('user');
 }
 
 function setAuthNav() {
@@ -92,9 +116,12 @@ function show(screen) {
     screen = 'login';
   }
 
+  if (screen !== 'certificate') resetCertificateExport();
   document.querySelectorAll('.screen').forEach(section => {
     section.classList.toggle('active', section.id === screen);
   });
+  delete document.documentElement.dataset.initialScreen;
+  if (screen === 'sessionLoading') return;
 
   if (screen === 'admin' || screen === 'qrs') {
     history.replaceState({}, '', adminPath());
@@ -109,12 +136,14 @@ function show(screen) {
   if (screen === 'user') renderGames();
 }
 
-function clearSession() {
+function clearSession(screen = 'register') {
   closeModal();
   authUser = null;
   isAdmin = false;
   profile = null;
   completed = [];
+  progressVerified = false;
+  forgetStudentView();
   students = [];
   adminRowsLoaded = false;
   adminLoad = null;
@@ -126,7 +155,7 @@ function clearSession() {
   document.getElementById('adminPages').hidden = true;
   document.getElementById('exportStudentsButton').disabled = true;
   setAuthNav();
-  show('register');
+  show(screen);
 }
 
 async function signOut() {
@@ -158,22 +187,25 @@ async function fetchProfile(userId) {
   return data;
 }
 
-function loadCertificateSchool(student) {
-  if (student.school !== undefined) return Promise.resolve(student.school);
+function loadCertificateDetails(student) {
+  if (student.school !== undefined && student.faculty !== undefined) return Promise.resolve();
   const user = authUser;
-  if (!user || profile !== student) return Promise.resolve(null);
+  if (!user || profile !== student) return Promise.resolve();
 
-  if (!certificateSchoolRequests.has(student)) {
-    // Older snapshots omit school. Read it once, only when the certificate is opened.
+  if (!certificateDetailsRequests.has(student)) {
+    // Older session snapshots may omit these details. Read both together once.
     const request = (async () => {
-      const { data, error } = await db.from('profiles').select('school').eq('id', user.id).maybeSingle();
+      const { data, error } = await db.from('profiles').select('school,faculty').eq('id', user.id).maybeSingle();
       if (error) throw error;
-      if (authUser === user && profile === student) student.school = data?.school ?? null;
-      return student.school;
-    })().finally(() => certificateSchoolRequests.delete(student));
-    certificateSchoolRequests.set(student, request);
+      if (!data) throw new Error('Không tìm thấy hồ sơ sinh viên.');
+      if (authUser !== user || profile !== student) return;
+      student.school = data.school ?? null;
+      student.faculty = data.faculty ?? null;
+      rememberStudentView();
+    })().finally(() => certificateDetailsRequests.delete(student));
+    certificateDetailsRequests.set(student, request);
   }
-  return certificateSchoolRequests.get(student);
+  return certificateDetailsRequests.get(student);
 }
 
 function profileFromSignup(user, submittedFields) {
@@ -203,35 +235,77 @@ async function fetchSessionSnapshot(userId) {
   return { is_admin: false, profile: row, game_ids: ids };
 }
 
+function verifyCertificateProgress(student) {
+  const user = authUser;
+  if (!user || profile !== student) return Promise.resolve(false);
+  if (progressVerified) return Promise.resolve(completed.length >= 5);
+
+  if (!certificateProgressRequests.has(student)) {
+    const request = (async () => {
+      const snapshot = await fetchSessionSnapshot(user.id);
+      if (authUser !== user || profile !== student) return false;
+      if (!snapshot?.profile || snapshot.is_admin === true) return false;
+      Object.assign(student, mapProfile(snapshot.profile));
+      // A scan may have returned a newer progress snapshot while this read was pending.
+      if (!progressVerified) completed = gameIndexes(snapshot.game_ids || []);
+      progressVerified = true;
+      rememberStudentView();
+      renderGames();
+      return completed.length >= 5;
+    })().finally(() => certificateProgressRequests.delete(student));
+    certificateProgressRequests.set(student, request);
+  }
+  return certificateProgressRequests.get(student);
+}
+
 async function enterSession(user) {
   authUser = user;
+  progressVerified = false;
   const snapshot = await fetchSessionSnapshot(user.id);
   if (authUser !== user) return;
   isAdmin = snapshot?.is_admin === true;
-  setAuthNav();
 
   if (isAdmin) {
+    forgetStudentView();
+    setAuthNav();
     show('admin');
     return;
   }
   if (isAdminRoute()) {
+    setAuthNav();
     show('login');
     toast('Tài khoản này chưa được cấp quyền quản trị.');
     return;
   }
   if (!snapshot?.profile) throw new Error('Tài khoản chưa có hồ sơ sinh viên.');
-  profile = mapProfile(snapshot.profile);
-  completed = gameIndexes(snapshot.game_ids || []);
-  show('user');
+  showStudentView(mapProfile(snapshot.profile), gameIndexes(snapshot.game_ids || []), true);
 }
 
 async function restoreSession() {
-  if (!hasSessionToRestore()) return;
+  const guestScreen = isAdminRoute() ? 'login' : 'register';
+  if (!hasSessionToRestore()) {
+    forgetStudentView();
+    show(guestScreen);
+    return;
+  }
+  show('sessionLoading');
   try {
     const client = await getClient();
     const { data, error } = await client.auth.getSession();
     if (error) throw error;
-    if (data.session?.user) await enterSession(data.session.user);
+    const user = data.session?.user;
+    if (!user) {
+      forgetStudentView();
+      show(guestScreen);
+      return;
+    }
+    const view = guestScreen === 'register' ? readStudentView(user) : null;
+    if (view) {
+      authUser = user;
+      showStudentView(view.student, view.games, false);
+      return;
+    }
+    await enterSession(user);
   } catch (error) {
     setAuthNav();
     show('login');
@@ -387,11 +461,7 @@ bindAuthForm('regForm', async client => {
     if (!row) throw new Error('Tài khoản chưa có hồ sơ sinh viên.');
     student = mapProfile(row);
   }
-  isAdmin = false;
-  profile = student;
-  completed = [];
-  setAuthNav();
-  show('user');
+  showStudentView(student, [], true);
 });
 
 bindAuthForm('loginForm', async client => {
@@ -583,13 +653,15 @@ async function completeCurrent(scan, scannedValue) {
   scan.checking = true;
   const alreadyQualified = completed.length >= 5;
   try {
-    if (!completed.includes(scan.index)) {
+    if (!progressVerified || !completed.includes(scan.index)) {
       status.textContent = 'Đang ghi nhận kết quả…';
       const confirmed = gameIndexes(await recordGame(scan, value));
       if (authUser !== scan.user) return;
       if (!confirmed.includes(scan.index)) throw new Error('Chưa ghi nhận được lượt quét. Hãy thử lại.');
       // Concurrent responses must not undo completions already confirmed for this session.
-      completed = [...new Set([...completed, ...confirmed])];
+      completed = progressVerified ? [...new Set([...completed, ...confirmed])] : confirmed;
+      progressVerified = true;
+      rememberStudentView();
       renderGames();
     }
     if (activeScan !== scan) return;
@@ -609,5 +681,4 @@ async function completeCurrent(scan, scannedValue) {
   }
 }
 
-show(isAdminRoute() ? 'login' : 'register');
 const startup = restoreSession();
